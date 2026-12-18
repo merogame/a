@@ -21,6 +21,11 @@ main{flex:none;transform:scale(var(--fit,1))}
  footer b{font-size:17px}
  #msg{font-size:14px;min-height:55px}
 }
+footer{flex-wrap:wrap;row-gap:2px}
+#resetScore{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:36px;margin-top:9px;padding:5px 14px;background:#fffefa;color:#494960;font:700 13px system-ui;border:2px solid #494960;border-radius:20px;box-shadow:0 2px #494960}
+#resetScore:active:enabled{transform:translateY(2px);box-shadow:none}
+#resetScore:focus-visible{outline:3px solid #288ae9;outline-offset:3px}
+@media(max-height:540px){#resetScore{margin-top:5px;min-height:30px;padding-block:2px}}
 </style>
 <main>
 <h1>ためよみ！</h1>
@@ -35,7 +40,8 @@ main{flex:none;transform:scale(var(--fit,1))}
 <button><svg viewBox="0 0 40 40" stroke="currentColor" stroke-width="3" stroke-linejoin="round"><path fill="#fff9d7" d="M20 3h13L23 16h10L11 38l5-16H6Z"/></svg>溜め<span>＋1</span></button>
 </nav>
 <button id=again hidden>もう一戦！</button>
-</div><footer><label>累計戦績</label><span><b id=w></b>勝</span><span><b id=l></b>敗</span><span>勝率 <b id=rate></b></span></footer>
+</div><div><footer aria-live="polite" aria-atomic="true"><label>通算成績</label><span><b id=w></b>勝</span><span><b id=l></b>敗</span><span>勝率 <b id=rate></b></span></footer>
+<button id="resetScore" type="button"><span aria-hidden="true" style="display:inline;font-size:17px;line-height:1;margin:0">↺</span>初期化</button></div>
 <p>相手が「溜め」のときに「攻撃」で勝ち！</p>
 </main>
 <script>
@@ -54,9 +60,7 @@ return $(id).querySelector('b')
 const left=character('you',0),right=character('cpu',1)
 const names=['攻撃','防御','溜め'],delta=[-2,-1,1],buttons=[...document.querySelectorAll('nav button')]
 
-// 32×32局面。学習は再戦しても維持し、ページの再読み込みで初期化する。
 const opponent = (() => {
-// CPU first. Index = 32 * CPU energy + player energy.
 const base=[
 [0,0,1],
 [0,0,1],
@@ -1083,7 +1087,6 @@ const base=[
 [0.14394054471050116,0.7913692952502233,0.06469016003927562],
 [0.1314227466098123,0.8004778672442376,0.06809938614595008]
 ]
-// Check the actual energy before reducing the table index.
 const attackOnly=Object.freeze([1,0,0])
 const chargeOnly=Object.freeze([0,0,1])
 const split=Object.freeze([.5,0,.5])
@@ -1098,10 +1101,7 @@ function key(a,c){
   const scale=x=>Math.max(Math.min(x,2),Math.round(x*31/hi))
   return 32*(a>=2*c+2?Math.min(14,scale(c)):scale(c))+(c>=2*a+2?Math.min(14,scale(a)):scale(a))
 }
-const defaults={alpha:0.01}
-// d is the opponent's EMA minus their reference distribution.
-// Indices: attack, defense, charge. Positive deviations reward the counter
-// and penalize the move that loses to the observed action.
+const defaults={alpha:0.05}
 function correction([a,d,c]){
   return [(c-d)/2,(a-c)/2,(d-a)/2]
 }
@@ -1132,6 +1132,12 @@ class CPU{
   constructor(mode='model',settings=defaults){
     this.cells=base.map((_,k)=>new Cell(k,mode,settings))
   }
+  reset(){
+    for(const cell of this.cells){
+      cell.model=cell.enemy.slice()
+      cell.q=cell.p.slice()
+    }
+  }
   choose(a,c,random=Math.random){
     const forced=forcedWeights(a,c)
     if(forced===attackOnly)return 0
@@ -1156,12 +1162,23 @@ $('turn').textContent='TURN '+String(t).padStart(2,'0')
 $('msg').innerHTML='<strong>'+title+'</strong>'+(detail?'<small>'+detail+'</small>':'')
 buttons.forEach((b,i)=>b.disabled=over||h+delta[i]<0)
 document.querySelector('nav').hidden=over;$('again').hidden=!over
+renderScore()
+}
+function renderScore(){
 $('w').textContent=win;$('l').textContent=loss;$('rate').textContent=win+loss?Math.round(100*win/(win+loss))+'%':'—'
+}
+$('resetScore').onclick=()=>{
+ if(!window.confirm('初期化しますか？\n通算成績（'+win+'勝'+loss+'敗）が消えます。元には戻せません。'))return
+ opponent.reset()
+ win=loss=0
+ renderScore()
+ try{localStorage.removeItem(key)}catch{
+   window.alert('初期化しました。保存済みの成績を削除できなかったため、再読み込みで以前の成績に戻る場合があります。')
+ }
 }
 function start(){h=c=0;t=1;over=false;render('まずは気力を溜めよう！')}
 function play(m){
 if(over||h+delta[m]<0)return
-// 行動前の気力で抽選し、今回の手は次回から反映する。
 const cpu=opponent.choose(h,c)
 opponent.observe(h,c,m)
 const result='あなた：'+names[m]+'　／　CPU：'+names[cpu]
