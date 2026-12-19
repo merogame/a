@@ -2,7 +2,7 @@
 <html lang=ja>
 <meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1">
-<title>ためよみ！</title>
+<title>ためよみ！ 49％版</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(#ddd9c8 1px,transparent 1.2px) 0 0/16px 16px,#fffbed;color:#20213a;min-height:100svh;display:grid;place-items:center;font: bold 16px system-ui,sans-serif}main{width:min(94vw,490px);text-align:center;padding:22px 5px}h1{font-size:clamp(36px,10vw,52px);letter-spacing:-.07em;font-weight:1000;transform:skew(-9deg);margin:0 0 20px;text-shadow:2px 3px #ffcd43}h1:before,h1:after{content:'✦';font-size:.46em;vertical-align:middle;margin:0 12px;color:#ff735e;text-shadow:none}h1:after{color:#349bef;margin:0}
 section,button{border:3px solid #20213a;border-radius:18px;box-shadow:0 5px #20213a;background:#fffefa;color:inherit}section{padding:18px 12px 0}header{font:bold 14px monospace;letter-spacing:2px}article{display:grid;grid-template-columns:1fr 32px 1fr;align-items:center;margin:16px 0}article>i{font:1000 italic 21px system-ui;transform:skew(-10deg)}.sprite{display:block;width:min(31vw,138px);margin:10px auto 4px;filter:drop-shadow(0 5px #0001)}.name{font-weight:900}.energy{font-size:13px;display:flex;align-items:center;justify-content:center;gap:8px}.energy b{font:900 32px monospace}.energy:before{content:'';width:13px;height:20px;background:#288ae9;clip-path:polygon(47% 0,100% 0,66% 40%,100% 40%,18% 100%,37% 56%,0 56%)}#cpu .energy:before{background:#ef594f}#msg{border-top:2px dashed #dedcd4;min-height:66px;display:grid;place-content:center;gap:3px}small{font-size:13px;color:#64647a}
@@ -26,6 +26,9 @@ footer{flex-wrap:wrap;row-gap:2px}
 #resetScore:active:enabled{transform:translateY(2px);box-shadow:none}
 #resetScore:focus-visible{outline:3px solid #288ae9;outline-offset:3px}
 @media(max-height:540px){#resetScore{margin-top:5px;min-height:30px;padding-block:2px}}
+.edition{display:inline-block;font-size:14px;line-height:1.3;color:#fff;background:#b83138;padding:2px 8px;border-radius:10px;vertical-align:middle}
+.name{min-height:26px;white-space:nowrap}
+@media(max-width:360px){.edition{padding:2px 4px;font-size:12px}}
 </style>
 <main>
 <h1>ためよみ！</h1>
@@ -54,7 +57,7 @@ let svg='<svg class="sprite" aria-hidden="true" viewBox="0 0 16 15" shape-render
 cats[n].forEach((row,y)=>[...row.replaceAll(' ','')].forEach((v,x)=>{
 if(v!=='.')svg+='<rect width="1" height="1" x="'+x+'" y="'+y+'" fill="'+({'#':'#20213a',b:'#54b8ff',s:n?'#d64a44':'#2785df',w:'#fff',r:'#ff725e',y:'#ffda52'})[v]+'"/>'
 }))
-$(id).innerHTML='<div class=name>'+(n?'CPU':'あなた')+'</div>'+svg+'</svg><div class=energy>気力<b>0</b></div>'
+$(id).innerHTML='<div class=name>'+(n?'CPU <span class="edition">49％版</span>':'あなた')+'</div>'+svg+'</svg><div class=energy>気力<b>0</b></div>'
 return $(id).querySelector('b')
 }
 const left=character('you',0),right=character('cpu',1)
@@ -1087,74 +1090,101 @@ const base=[
 [0.14394054471050116,0.7913692952502233,0.06469016003927562],
 [0.1314227466098123,0.8004778672442376,0.06809938614595008]
 ]
-const attackOnly=Object.freeze([1,0,0])
-const chargeOnly=Object.freeze([0,0,1])
-const split=Object.freeze([.5,0,.5])
-function forcedWeights(a,c){
-  if(c>=2*a+2)return attackOnly
-  if(a>=2*c+2)return c>=2?split:chargeOnly
-  return null
-}
-function key(a,c){
-  const hi=Math.max(a,c)
-  if(hi<=31)return 32*c+a
-  const scale=x=>Math.max(Math.min(x,2),Math.round(x*31/hi))
-  return 32*(a>=2*c+2?Math.min(14,scale(c)):scale(c))+(c>=2*a+2?Math.min(14,scale(a)):scale(a))
-}
-const defaults={alpha:0.05}
-function correction([a,d,c]){
-  return [(c-d)/2,(a-c)/2,(d-a)/2]
-}
-class Cell {
-  constructor(k,mode='model',settings=defaults){
-    this.p=base[k]
-    this.enemy=base[32*(k%32)+(k>>5)]
-    this.model=this.enemy.slice()
-    this.q=this.p.slice()
-    this.mode=forcedWeights(k%32,k>>5)?'fixed':mode
-    this.opt=settings
+// ためよみ！ CPU案。手の番号は攻撃0、防御1、溜め2。
+// baseは既存の1024行の表。choose → observe の順で各1回。
+// Vはプレイヤー側の勝率上界 × 10^11。添字は [プレイヤー気力][CPU気力]。
+function makeGuardCPU(base, mode="high") {
+  const valueTable = [[50001597727, 18550816728, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], [81451274470, 50001596727, 18550815728, 7872212451, 0, 0, 0, 0, 0, 0, 0, 0], [100000000000, 81451273470, 50001595727, 29492159432, 13674085862, 6081336291, 0, 0, 0, 0, 0, 0], [100000000000, 92130257969, 70511158804, 50005008508, 32686593937, 19789133719, 10359684162, 4692808592, 0, 0, 0, 0], [100000000000, 100000000000, 86330201802, 67325531032, 50016570764, 35248126838, 23529825971, 14473247371, 8065182480, 3679337196, 0, 0], [100000000000, 100000000000, 93921732787, 80232640042, 64796765527, 50060676706, 37154957244, 26475346740, 17904396268, 11340067390, 6914516577, 5781556247], [100000000000, 100000000000, 100000000000, 89658240359, 76558987810, 63014441588, 50218689505, 38749894854, 29121549456, 21101407464, 15276312504, 15550355324], [100000000000, 100000000000, 100000000000, 95331521665, 85617852803, 73865916495, 61879474180, 50770069783, 40574958054, 32228547288, 25350655612, 25198291258], [100000000000, 100000000000, 100000000000, 100000000000, 92068911394, 82500453280, 72161811656, 61625403305, 52474969583, 43766691014, 37195469842, 36256719179], [100000000000, 100000000000, 100000000000, 100000000000, 96449852300, 89349314473, 80483933513, 72209311119, 63484478796, 56639285134, 50411468603, 48684049842], [100000000000, 100000000000, 100000000000, 100000000000, 100000000000, 94057309460, 88191265929, 80820236592, 75560650815, 70179699293, 65049554800, 62818205144], [100000000000, 100000000000, 100000000000, 100000000000, 100000000000, 98204550817, 93250535468, 90636578566, 87578178755, 84603617749, 81632778754, 78639674516]];
+  // guard＝前回、more＝追加額だけ増加、tight＝強気＋従来の追加額、high＝強気＋追加額増加
+  const modes = new Map([
+    ["guard", [0.0005, 0.5, 0.6, 0.9]],
+    ["more", [0.00998, 0.5, 0.6, 0.9]],
+    ["tight", [0.0005, 1, 0.95, 0.999]],
+    ["high", [0.00998, 1, 0.95, 0.999]]
+  ]);
+  if (!modes.has(mode)) throw Error("unknown CPU mode");
+  const [grant, cap, share, maxMix] = modes.get(mode);
+  const moves = [-2,-1,1];
+  const value = (x,y) => x>=12 || y>=12 ? 1 : valueTable[x][y]/1e11;
+  const first = a => a>=2 ? 0 : 2-a;
+  const cells = new Map();
+  let credit, pending;
+  function reset() {
+    cells.clear();
+    credit = grant;
+    pending = null;
   }
-  weight(j){return this.q[j]}
-  learn(m){
-    if(this.mode==='fixed')return
-    const {enemy,model,p,q,opt}=this
-    for(let j=0;j<3;j++)model[j]+=opt.alpha*(Number(j===m)-model[j])
-    const corr=correction([model[0]-enemy[0],model[1]-enemy[1],model[2]-enemy[2]])
-    let total=0
-    for(let j=0;j<3;j++){
-      q[j]=p[j]*Math.exp(corr[j])
-      total+=q[j]
+  reset();
+  function cell(a,b) {
+    const k = a+32*b;
+    if (cells.has(k)) return cells.get(k);
+    const fixed = b>=2*a+2 || a>=2*b+2;
+    const weights = b>=2*a+2 ? [1,0,0] :
+      a>=2*b+2 ? (b>=2 ? [1,0,1] : [0,0,1]) : base[k];
+    const sum = weights[0]+weights[1]+weights[2];
+    const p = weights.map(w=>w/sum);
+    const loss = moves.map((d,i)=>moves.map((e,j)=>{
+      if (a+d<0 || b+e<0) return 0;
+      if (Math.abs(i-j)===2) return i===0 ? 1 : 0;
+      return value(a+d,b+e);
+    }));
+    const initial = loss.map(r=>p[0]*r[0]+p[1]*r[1]+p[2]*r[2]);
+    const data = {p,loss,initial,score:[0,0,0],seen:0, fixed, last:3, transition:Array.from({length:4},()=>[0,0,0])};
+    cells.set(k,data);
+    return data;
+  }
+  function choose(a,b,random=Math.random) {
+    if (pending) throw Error('observe missing');
+    if (a>=12 || b>=12) {
+      pending={a,b,data:null,chosen:b>=2 ? 0 : 2};
+      return pending.chosen;
     }
-    for(let j=0;j<3;j++)q[j]=total>0?q[j]/total:p[j]
-  }
-}
-class CPU{
-  constructor(mode='model',settings=defaults){
-    this.cells=base.map((_,k)=>new Cell(k,mode,settings))
-  }
-  reset(){
-    for(const cell of this.cells){
-      cell.model=cell.enemy.slice()
-      cell.q=cell.p.slice()
+    const data=cell(a,b);
+    const {p,score,loss,initial}=data;
+    let best=first(b), t=0;
+    if (!data.fixed && data.seen && b>=1) {
+      // 過去の相手の手に対して最もプレイヤーの勝率を下げた手を選ぶ。
+      // 同じ局面で前回の手が同じだったときの成績を重視する。
+      const row=data.transition[data.last];
+      const estimate=j=>score[j]+row[j]*5;
+      for(let j=best+1;j<3;j++) if(estimate(j)<estimate(best)) best=j;
+      let risk=0;
+      for(let i=first(a);i<3;i++) risk=Math.max(risk,loss[i][best]-initial[i]);
+      // 違う手を出されても、今回使う余裕は残高のshare倍以内。
+      t=Math.min(maxMix, risk>0 ? share*credit/risk : 1);
     }
+    pending={a,b,data,t,best};
+    const u=random(), q0=(1-t)*p[0]+t*(best===0),q1=(1-t)*p[1]+t*(best===1);
+    pending.chosen=u<q0 ? 0 : u<q0+q1 ? 1 : 2;
+    return pending.chosen;
   }
-  choose(a,c,random=Math.random){
-    const forced=forcedWeights(a,c)
-    if(forced===attackOnly)return 0
-    if(forced===chargeOnly)return 2
-    if(forced===split)return random()<0.5?0:2
-    const cell=this.cells[key(a,c)],z=random()
-    return z<cell.weight(0)?0:z<cell.weight(0)+cell.weight(1)?1:2
+  function observe(a,b,i) {
+    if (!pending || pending.a!==a || pending.b!==b ||
+        !Number.isInteger(i) || i<first(a) || i>2) throw Error('invalid observation');
+    const {data,t,best,chosen}=pending;
+    const ended=Math.abs(i-chosen)===2;
+    pending=null;
+    if (!data) { if(ended) finishGame(); return; }
+    const {score,loss,initial}=data;
+    // 抽選結果は使わず、相手が選んだ手に対する条件付き期待値で精算。
+    const gain=value(a,b)-((1-t)*initial[i]+t*loss[i][best]);
+    credit=Math.min(cap,Math.max(0,credit+gain));
+    for(let j=0;j<3;j++) score[j]=0.80*score[j]+loss[i][j];
+    const row=data.transition[data.last];
+    for(let j=0;j<3;j++) row[j]=0.80*row[j]+loss[i][j];
+    data.last=i;
+    data.seen++;
+    if(ended) finishGame();
   }
-  observe(a,c,m){
-    if(!forcedWeights(a,c))this.cells[key(a,c)].learn(m)
-  }
+  // 試合の決着後に一度だけ加算。両者の気力が0に戻っただけでは加算しない。
+  function finishGame() { credit=Math.min(cap,credit+grant); }
+  return {choose,observe,reset};
 }
 
-  return new CPU()
+return makeGuardCPU(base,"high")
 })()
 let h,c,t,over,win=0,loss=0
-const key='tameyomi.score.v1'
+const key='tameyomi.score.guard49.v1'
 try{const s=JSON.parse(localStorage.getItem(key));if(s?.length===2&&s.every(x=>Number.isSafeInteger(x)&&x>=0))[win,loss]=s}catch{}
 function render(title,detail=''){
 left.textContent=h;right.textContent=c
@@ -1168,10 +1198,10 @@ function renderScore(){
 $('w').textContent=win;$('l').textContent=loss;$('rate').textContent=win+loss?Math.round(100*win/(win+loss))+'%':'—'
 }
 $('resetScore').onclick=()=>{
- if(!window.confirm('初期化しますか？\n通算成績（'+win+'勝'+loss+'敗）が消えます。元には戻せません。'))return
+ if(!window.confirm('成績とCPUの学習を初期化して、最初のターンに戻りますか？\n通算成績（'+win+'勝'+loss+'敗）が消えます。元には戻せません。'))return
  opponent.reset()
  win=loss=0
- renderScore()
+ start()
  try{localStorage.removeItem(key)}catch{
    window.alert('初期化しました。保存済みの成績を削除できなかったため、再読み込みで以前の成績に戻る場合があります。')
  }
@@ -1207,3 +1237,4 @@ sizes.observe(document.body)
 sizes.observe(board)
 </script>
 </html>
+
